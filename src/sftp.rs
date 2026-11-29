@@ -13,6 +13,7 @@ pub const WRAPPER_PATH: &str = "/valheim_server.x86_64";
 pub const WRAPPER_BIN_PATH: &str = "/valheim_server.x86_64.bin";
 pub const DATA_LINK_PATH: &str = "/valheim_server.x86_64_Data";
 pub const DATA_TARGET: &str = "valheim_server_Data";
+pub const DOORSTOP_LIBS_PATH: &str = "/doorstop_libs";
 pub const WRAPPER_SCRIPT: &str = include_str!("assets/valheim_server_wrapper.sh");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -45,6 +46,8 @@ pub struct WrapperReport {
     pub renamed_elf: bool,
     pub symlink_created: bool,
     pub symlink_present: bool,
+    pub doorstop_libs_created: bool,
+    pub doorstop_libs_present: bool,
     pub warnings: Vec<String>,
 }
 
@@ -213,6 +216,28 @@ impl RemoteClient {
             .read(&mut buffer)
             .map_err(|e| format!("Could not read {}: {}", path, e))?;
         Ok(buffer[..read].to_vec())
+    }
+
+    fn remote_directory_exists(&self, path: &str) -> Result<bool, String> {
+        match self.sftp.lstat(Path::new(path)) {
+            Ok(stat) if stat.is_dir() => Ok(true),
+            Ok(stat) if stat.file_type() == FileType::Symlink => Err(format!(
+                "Refusing to use remote symlink as a directory: {}",
+                path
+            )),
+            Ok(_) => Err(format!("Remote path is not a directory: {}", path)),
+            Err(error) => {
+                let error = std::io::Error::from(error);
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    Ok(false)
+                } else {
+                    Err(format!(
+                        "Could not inspect remote folder {}: {}",
+                        path, error
+                    ))
+                }
+            }
+        }
     }
 
     fn write_wrapper(&self) -> Result<(), String> {
@@ -431,6 +456,15 @@ impl RemoteClient {
             ..Default::default()
         };
 
+        match self.remote_directory_exists(DOORSTOP_LIBS_PATH) {
+            Ok(true) => report.doorstop_libs_present = true,
+            Ok(false) => report.warnings.push(format!(
+                "Doorstop library folder is missing: {}. Run Check & Fix Wrapper to create it.",
+                DOORSTOP_LIBS_PATH
+            )),
+            Err(error) => report.warnings.push(error),
+        }
+
         if names.iter().any(|name| name == "valheim_server.x86_64") {
             match self.read_header(WRAPPER_PATH) {
                 Ok(header) if header.starts_with(b"\x7fELF") => {
@@ -462,6 +496,14 @@ impl RemoteClient {
         let names = self.root_names()?;
         let mut report = WrapperReport::default();
         let mut needs_install = false;
+
+        if self.remote_directory_exists(DOORSTOP_LIBS_PATH)? {
+            report.doorstop_libs_present = true;
+        } else {
+            self.ensure_dir(DOORSTOP_LIBS_PATH)?;
+            report.doorstop_libs_created = true;
+            report.doorstop_libs_present = true;
+        }
 
         if names.iter().any(|name| name == "valheim_server.x86_64") {
             match self.read_header(WRAPPER_PATH) {
@@ -565,5 +607,12 @@ mod launcher_policy_tests {
                 .unwrap_err(),
             "provider denied replacement"
         );
+    }
+
+    #[test]
+    fn wrapper_and_remote_path_use_the_same_doorstop_library_folder() {
+        assert_eq!(DOORSTOP_LIBS_PATH, "/doorstop_libs");
+        assert!(WRAPPER_SCRIPT.contains("$BASEDIR/doorstop_libs"));
+        assert!(WRAPPER_SCRIPT.contains("$BASEDIR/doorstop_libs/libdoorstop_x64.so"));
     }
 }
