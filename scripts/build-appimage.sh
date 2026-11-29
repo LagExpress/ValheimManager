@@ -18,11 +18,11 @@ rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib/glibc" \
     "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/256x256/apps" \
     "$APPDIR/usr/share/doc/valheim-runtime"
-cp target/release/valheim-modpack-studio "$APPDIR/usr/bin/"
-cp valheim-modpack-studio.desktop "$APPDIR/usr/share/applications/"
-cp valheim-modpack-studio.desktop "$APPDIR/"
-cp src/assets/icon.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/valheim-modpack-studio.png"
-cp src/assets/icon.png "$APPDIR/valheim-modpack-studio.png"
+cp target/release/valheim-manager "$APPDIR/usr/bin/"
+cp valheim-manager.desktop "$APPDIR/usr/share/applications/"
+cp valheim-manager.desktop "$APPDIR/"
+cp src/assets/icon.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/valheim-manager.png"
+cp src/assets/icon.png "$APPDIR/valheim-manager.png"
 cp src/assets/icon.png "$APPDIR/.DirIcon"
 cp scripts/AppRun "$APPDIR/AppRun"
 chmod +x "$APPDIR/AppRun"
@@ -102,7 +102,7 @@ bundle_dependencies() {
     done < <(awk '/=> \// {print $3} /^[[:space:]]*\// && !/=>/ {print $1}' <<< "$dependencies")
 }
 
-BINARY="$ROOT_DIR/target/release/valheim-modpack-studio"
+BINARY="$ROOT_DIR/target/release/valheim-manager"
 INTERPRETER=$(readlink -f "$(patchelf --print-interpreter "$BINARY")")
 bundle_library "$INTERPRETER"
 bundle_dependencies "$BINARY"
@@ -126,8 +126,8 @@ for library in "$APPDIR"/usr/lib/*.so* "$APPDIR"/usr/lib/glibc/*.so*; do
     patchelf --set-rpath '$ORIGIN:$ORIGIN/glibc' "$library"
 done
 # shellcheck disable=SC2016 # Expanded by the ELF loader, not the shell.
-patchelf --set-rpath '$ORIGIN/../lib:$ORIGIN/../lib/glibc' "$APPDIR/usr/bin/valheim-modpack-studio"
-patchelf --set-interpreter /lib64/ld-linux-x86-64.so.2 "$APPDIR/usr/bin/valheim-modpack-studio"
+patchelf --set-rpath '$ORIGIN/../lib:$ORIGIN/../lib/glibc' "$APPDIR/usr/bin/valheim-manager"
+patchelf --set-interpreter /lib64/ld-linux-x86-64.so.2 "$APPDIR/usr/bin/valheim-manager"
 
 # Include distribution copyright notices when packaging on Debian/Ubuntu.
 if command -v dpkg-query > /dev/null; then
