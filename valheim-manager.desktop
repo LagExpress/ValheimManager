@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Valheim Manager
+Comment=Create Thunderstore-ready modpacks from r2modman profiles
+Exec=valheim-manager
+Icon=valheim-manager
+Categories=Game;Utility;
+Terminal=false
+StartupWMClass=valheim-manager
