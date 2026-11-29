@@ -300,15 +300,7 @@ impl ModpackApp {
         let compact = ui.available_width() < 800.0;
         ui.horizontal(|ui| {
             components::icon(ui, Icon::Shield, 25.0, p.accent);
-            ui.label(
-                RichText::new(if compact {
-                    "Valheim Studio"
-                } else {
-                    "Valheim Modpack Studio"
-                })
-                .size(18.0)
-                .strong(),
-            );
+            ui.label(RichText::new(crate::settings::APP_NAME).size(18.0).strong());
             if !compact {
                 ui.label(
                     RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
