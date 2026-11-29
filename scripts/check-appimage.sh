@@ -21,7 +21,7 @@ if grep -R -l '/nix/store/' "$CHECK_DIR/AppDir/usr/share/X11"; then
     exit 1
 fi
 env -u LD_LIBRARY_PATH -u LD_PRELOAD VALHEIM_APPIMAGE_CHECK=1 "$CHECK_DIR/AppDir/AppRun"
-for library in "$CHECK_DIR"/AppDir/usr/bin/valheim-modpack-studio "$CHECK_DIR"/AppDir/usr/lib/*.so* "$CHECK_DIR"/AppDir/usr/lib/glibc/*.so*; do
+for library in "$CHECK_DIR"/AppDir/usr/bin/valheim-manager "$CHECK_DIR"/AppDir/usr/lib/*.so* "$CHECK_DIR"/AppDir/usr/lib/glibc/*.so*; do
     if [[ $(patchelf --print-rpath "$library") == *'/nix/store/'* || $(patchelf --print-needed "$library") == *'/nix/store/'* ]]; then
         echo "Non-relocatable library: $library" >&2
         exit 1
