@@ -1383,6 +1383,13 @@ fn log_wrapper_report(sink: &EventSink, report: &WrapperReport) {
             "Installed the modded server wrapper.",
         );
     }
+    if report.doorstop_libs_created {
+        log(
+            sink,
+            LogLevel::Success,
+            "Created the Doorstop library folder.",
+        );
+    }
     if report.symlink_created {
         log(sink, LogLevel::Success, "Created the data symlink.");
     }
