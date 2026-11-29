@@ -6,6 +6,7 @@ mod package_docs;
 mod packager;
 mod platform_effects;
 mod profile;
+mod settings;
 mod sftp;
 mod sync;
 mod ui_components;
@@ -29,20 +30,30 @@ fn ensure_desktop_integration() {
             let _ = std::fs::create_dir_all(&icons_dir);
 
             // Install icon so desktop panels can find it
-            let icon_file = icons_dir.join("valheim-modpack-studio.png");
+            let icon_file = icons_dir.join(format!("{}.png", settings::APP_ID));
             let _ = std::fs::write(&icon_file, packager::EMBEDDED_ICON);
+
+            // Remove the launcher generated before the application rename
+            let legacy_icon = icons_dir.join(format!("{}.png", settings::LEGACY_APP_ID));
+            let _ = std::fs::remove_file(legacy_icon);
 
             // Determine app executable (AppImage path or native binary)
             let exe_path = std::env::var("APPIMAGE")
                 .map(PathBuf::from)
                 .unwrap_or_else(|_| std::env::current_exe().unwrap_or_default());
 
-            let desktop_file = apps_dir.join("valheim-modpack-studio.desktop");
+            let desktop_file = apps_dir.join(format!("{}.desktop", settings::APP_ID));
             let desktop_content = format!(
-                "[Desktop Entry]\nType=Application\nName=Valheim Modpack Studio\nComment=Create Thunderstore-ready modpacks from r2modman profiles\nExec=\"{}\"\nIcon=valheim-modpack-studio\nCategories=Game;Utility;\nTerminal=false\nStartupWMClass=valheim-modpack-studio\nKeywords=valheim;mods;modpack;thunderstore;\n",
-                exe_path.display()
+                "[Desktop Entry]\nType=Application\nName={}\nComment=Create Thunderstore-ready modpacks from r2modman profiles\nExec=\"{}\"\nIcon={}\nCategories=Game;Utility;\nTerminal=false\nStartupWMClass={}\nKeywords=valheim;mods;modpack;thunderstore;\n",
+                settings::APP_NAME,
+                exe_path.display(),
+                settings::APP_ID,
+                settings::APP_ID
             );
             let _ = std::fs::write(desktop_file, desktop_content);
+
+            let legacy_desktop_file = apps_dir.join(format!("{}.desktop", settings::LEGACY_APP_ID));
+            let _ = std::fs::remove_file(legacy_desktop_file);
         }
     }
 }
@@ -54,11 +65,11 @@ fn main() -> eframe::Result<()> {
 
     // Window configuration with explicit app_id and decoration buttons for Wayland / COSMIC
     let mut viewport = egui::ViewportBuilder::default()
-        .with_app_id("valheim-modpack-studio")
+        .with_app_id(settings::APP_ID)
         .with_inner_size([1100.0, 720.0])
         .with_min_inner_size([640.0, 480.0])
         .with_transparent(true)
-        .with_title("Valheim Modpack Studio")
+        .with_title(settings::APP_NAME)
         .with_resizable(true)
         .with_maximize_button(true)
         .with_minimize_button(true)
@@ -75,7 +86,7 @@ fn main() -> eframe::Result<()> {
     };
 
     eframe::run_native(
-        "Valheim Modpack Studio",
+        settings::APP_NAME,
         native_options,
         Box::new(|cc| Ok(Box::new(ModpackApp::new(cc)))),
     )
