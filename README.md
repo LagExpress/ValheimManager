@@ -1,4 +1,4 @@
-# 🛡️ Valheim Modpack Studio
+# 🛡️ Valheim Manager
 
 A fast, cross-platform Rust GUI application designed to detect mods and configurations from your **r2modman** profiles, provide granular selection, automatically package Thunderstore-ready modpack archives (`.zip`), and deploy BepInEx files to a dedicated Valheim server over SFTP.
 
@@ -49,7 +49,11 @@ Runs natively on **Linux** (as a standalone binary and **AppImage**) and **Windo
 
 Builds also save the current configuration automatically. Only a successful build commits an incremented version. Installed mod updates are picked up when reloading a profile; explicit dependency version overrides remain pinned.
 
-Presets are stored in `modpacks.json` beside `appearance.json` and `sync.json`; they do not include server credentials. An unreadable saved-configuration file is reported rather than overwritten.
+Presets are stored in `modpacks.json` beside `appearance.json` and `sync.json` in the
+application settings folder (`valheim-manager/` under the OS configuration directory);
+they do not include server credentials. Files left in the earlier
+`valheim-modpack-studio` folder are not read, moved, or deleted. An unreadable
+saved-configuration file is reported rather than overwritten.
 
 ### Package description and changelog
 
@@ -102,7 +106,7 @@ Additional actions:
 - **Check & Fix Wrapper**, available when custom launcher management is enabled, restores `/valheim_server.x86_64`, backs up a game-update ELF to `/valheim_server.x86_64.bin`, and ensures the data symlink exists.
 - **Test Connection** verifies the SFTP credentials and remote BepInEx folder.
 
-Sync state is stored in `<staging>/.sync_state.json`. Ignore patterns are read from `<staging>/.sync_ignore`; the built-in defaults protect runtime state files and large blueprint folders. The server password is stored in plain text in the application config folder (`sync.json`), with owner-only permissions on Unix.
+Sync state is stored in `<staging>/.sync_state.json`. Ignore patterns are read from `<staging>/.sync_ignore`; the built-in defaults protect runtime state files and large blueprint folders. The server password is stored in plain text in the application settings folder (`valheim-manager/sync.json`), with owner-only permissions on Unix.
 
 > **Safety:** the sync engine refuses to delete remote files when the local scan finds zero files, never deletes outside `config/` or `plugins/`, rejects remote symlinks, and skips deletions if an upload fails.
 
@@ -135,16 +139,16 @@ To build an AppImage for x86-64 Linux desktops, including NixOS:
 devenv shell -- appimage
 
 # Output is generated at:
-dist/ValheimManager-0.1.10.AppImage
+dist/ValheimManager-0.1.11.AppImage
 ```
 
 Run the AppImage:
 ```bash
-./dist/ValheimManager-0.1.10.AppImage
+./dist/ValheimManager-0.1.11.AppImage
 ```
 
 If FUSE mounting is unavailable, use
-`./dist/ValheimManager-0.1.10.AppImage --appimage-extract-and-run`.
+`./dist/ValheimManager-0.1.11.AppImage --appimage-extract-and-run`.
 
 CI and local builds use the same packager. It bundles the ELF loader, glibc, and
 the Wayland/X11/OpenGL/Vulkan client libraries with their dependencies, keyboard
@@ -158,8 +162,8 @@ All project build and validation tools are declared in `devenv.nix`. Check a
 packaged runtime or open it on an isolated headless test display with:
 
 ```bash
-devenv shell -- bash scripts/check-appimage.sh dist/ValheimManager-0.1.10.AppImage
-devenv shell -- bash scripts/smoke-appimage.sh dist/ValheimManager-0.1.10.AppImage
+devenv shell -- bash scripts/check-appimage.sh dist/ValheimManager-0.1.11.AppImage
+devenv shell -- bash scripts/smoke-appimage.sh dist/ValheimManager-0.1.11.AppImage
 ```
 
 The smoke test uses temporary settings and home directories and never connects
@@ -181,15 +185,15 @@ scripts\build-windows.bat
 
 The output binary will be created at:
 ```text
-dist\ValheimManager-0.1.10.exe
+dist\ValheimManager-0.1.11.exe
 ```
 
 #### Option B: Automated GitHub Actions CI/CD
 This repository includes a ready-to-use GitHub Actions workflow at [`.github/workflows/release.yml`](.github/workflows/release.yml):
 - Pushes to `main`, pull requests to `main`, and version tags run quality checks and build both:
-  - `ValheimManager-0.1.10.AppImage` (Linux)
-  - `ValheimManager-0.1.10.exe` (Windows)
-- Builds are uploaded to GitHub Actions artifacts. A tag matching the Cargo version (for example `v0.1.10`) also publishes a GitHub release containing the EXE, AppImage, and SHA-256 checksums. Source is available through GitHub's built-in Source code (zip) and Source code (tar.gz) downloads for the tag; CI does not upload duplicate source archives.
+  - `ValheimManager-0.1.11.AppImage` (Linux)
+  - `ValheimManager-0.1.11.exe` (Windows)
+- Builds are uploaded to GitHub Actions artifacts. A tag matching the Cargo version (for example `v0.1.11`) also publishes a GitHub release containing the EXE, AppImage, and SHA-256 checksums. Source is available through GitHub's built-in Source code (zip) and Source code (tar.gz) downloads for the tag; CI does not upload duplicate source archives.
 - Release descriptions come from [CHANGELOG.md](CHANGELOG.md). Before tagging a version, add its entry under `## [<version>] - YYYY-MM-DD`, using Added, Changed, Fixed, Removed, or Security sections as needed. CI rejects a version without a nonempty changelog entry and publishes that entry as the release description.
 
 ---
@@ -216,6 +220,7 @@ The shared appearance tokens, reusable UI components, and native effect adapter 
 │   ├── packager.rs                 # Manifest, README, icon, and ZIP builder
 │   ├── sync.rs                     # Staging refresh, hashing, ignore rules, sync engine
 │   ├── sftp.rs                     # SFTP client and server wrapper repair
+│   ├── settings.rs                 # Application identity and settings folder
 │   └── assets/
 │       ├── icon.png                # Embedded 256x256 Viking rune icon
 │       └── valheim_server_wrapper.sh # Embedded modded server launch wrapper
@@ -223,7 +228,7 @@ The shared appearance tokens, reusable UI components, and native effect adapter 
 │   ├── build-appimage.sh           # Linux AppImage builder
 │   ├── build-windows.sh            # Linux-to-Windows cross-build helper
 │   └── build-windows.bat           # Native Windows .exe builder
-├── valheim-modpack-studio.desktop  # Linux desktop entry
+├── valheim-manager.desktop         # Linux desktop entry
 ├── valheim-pack.js                 # Original CLI script (maintained as reference)
 └── .github/workflows/release.yml   # Multi-platform CI/CD builder
 ```
