@@ -1879,6 +1879,26 @@ impl ModpackApp {
                     .small()
                     .weak(),
                 );
+                ui.colored_label(
+                    if preview.wrapper.doorstop_libs_present {
+                        p.success
+                    } else {
+                        p.warning
+                    },
+                    tr(
+                        language,
+                        if preview.wrapper.doorstop_libs_present {
+                            "Doorstop library folder ready"
+                        } else {
+                            "Doorstop library folder not ready"
+                        },
+                        if preview.wrapper.doorstop_libs_present {
+                            "Carpeta de bibliotecas Doorstop lista"
+                        } else {
+                            "La carpeta de bibliotecas Doorstop no está lista"
+                        },
+                    ),
+                );
                 for warning in &preview.wrapper.warnings {
                     ui.colored_label(p.warning, warning);
                 }
