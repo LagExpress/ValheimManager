@@ -4,6 +4,12 @@ Release notes describe changes introduced in each version. Use Added, Changed,
 Fixed, Removed, and Security sections where applicable. Keep entries focused on
 user-visible behavior; omit build reports, test counts, and development history.
 
+## [0.1.11] - 2026-11-01
+
+### Changed
+
+- Renamed the application from Valheim Modpack Studio to Valheim Manager, including the window title, desktop entry, executable, and settings folder. Settings are now read from the `valheim-manager` configuration folder; files in the previous `valheim-modpack-studio` folder are left untouched and are not imported.
+
 ## [0.1.10] - 2026-10-31
 
 ### Added

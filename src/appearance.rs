@@ -44,9 +44,7 @@ pub struct UiPreferences {
 
 impl UiPreferences {
     pub fn path() -> PathBuf {
-        dirs::config_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("valheim-modpack-studio/appearance.json")
+        crate::settings::settings_dir().join("appearance.json")
     }
 
     pub fn load(path: &Path) -> Self {

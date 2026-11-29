@@ -37,7 +37,7 @@ export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-L $SHIM_DIR"
 cargo build --target x86_64-pc-windows-gnu --release
 
 mkdir -p "$ROOT_DIR/dist"
-cp -f "$ROOT_DIR/target/x86_64-pc-windows-gnu/release/valheim-modpack-studio.exe" "$ROOT_DIR/dist/ValheimManager-${VERSION}.exe"
+cp -f "$ROOT_DIR/target/x86_64-pc-windows-gnu/release/valheim-manager.exe" "$ROOT_DIR/dist/ValheimManager-${VERSION}.exe"
 
 echo ""
 echo "✔ Successfully generated Windows executable: dist/ValheimManager-${VERSION}.exe ($(du -h "$ROOT_DIR/dist/ValheimManager-${VERSION}.exe" | cut -f1))"

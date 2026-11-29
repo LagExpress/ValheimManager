@@ -25,7 +25,7 @@ impl Language {
 
     // Top Header & Navigation
     pub fn app_title(&self) -> &'static str {
-        "Valheim Modpack Studio"
+        crate::settings::APP_NAME
     }
 
     pub fn btn_open_output(&self) -> &'static str {

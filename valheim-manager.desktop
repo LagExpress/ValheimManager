@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Valheim Modpack Studio
+Name=Valheim Manager
 Comment=Create Thunderstore-ready modpacks from r2modman profiles
-Exec=valheim-modpack-studio
-Icon=valheim-modpack-studio
+Exec=valheim-manager
+Icon=valheim-manager
 Categories=Game;Utility;
 Terminal=false
-StartupWMClass=valheim-modpack-studio
+StartupWMClass=valheim-manager

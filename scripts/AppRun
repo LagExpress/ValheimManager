@@ -2,7 +2,7 @@
 set -eu
 
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-BINARY="$HERE/usr/bin/valheim-modpack-studio"
+BINARY="$HERE/usr/bin/valheim-manager"
 BUNDLED_GLIBC="$HERE/usr/lib/glibc"
 LOADER="$BUNDLED_GLIBC/ld-linux-x86-64.so.2"
 GLIBC_DIR="$BUNDLED_GLIBC"

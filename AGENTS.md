@@ -30,16 +30,19 @@ and syncing BepInEx files to a dedicated server over **SFTP**, using `ssh2`.
 The GUI has six screens: Profile & Info, Mods, Configs, Build & Export, Server
 Sync, and Instructions. Both English and Spanish are supported.
 
-The displayed product name is still **Valheim Modpack Studio**. Its Cargo binary,
-desktop ID, and settings directory use `valheim-modpack-studio`. Release downloads
-use **ValheimManager**. These names intentionally differ: changing artifact names
-does not authorize renaming internal IDs or moving existing user settings.
+The displayed product name is **Valheim Manager**. The Cargo package and binary,
+desktop ID, desktop entry and icon filenames, and settings directory all use
+`valheim-manager`; release downloads use **ValheimManager-<version>**. Do not
+reintroduce the earlier Valheim Modpack Studio name. The previous
+`valheim-modpack-studio` settings folder is intentionally left in place and is
+never read, migrated, or deleted by the application.
 
 ## Where changes belong
 
 | Area | Owning files |
 | --- | --- |
 | Window setup, application entry, desktop integration | `src/main.rs` |
+| Application identity and settings folder | `src/settings.rs` |
 | Application state, workers, events, list/layout caches | `src/app.rs` |
 | Six screens, navigation, forms, preview/log rendering | `src/app/ui.rs` |
 | Saved-configuration restoration and build-version lifecycle | `src/app/saved.rs` |
@@ -104,8 +107,10 @@ The YAML dependency is the maintained `yaml_serde` package aliased as
 
 ## User data and build behavior to preserve
 
-Settings are under the OS configuration directory in `valheim-modpack-studio/`;
-use the source's path helpers rather than hardcoding a developer's home directory.
+Settings are under the OS configuration directory in `valheim-manager/`; use the
+source's path helpers rather than hardcoding a developer's home directory. The
+earlier `valheim-modpack-studio/` folder is left untouched: do not read it, do not
+migrate it, and do not delete or re-create it.
 
 | File | Contract |
 | --- | --- |
