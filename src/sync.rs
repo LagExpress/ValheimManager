@@ -111,7 +111,7 @@ impl SyncConfig {
         Ok(())
     }
     pub fn path() -> PathBuf {
-        config_dir().join("sync.json")
+        crate::settings::settings_dir().join("sync.json")
     }
 
     pub fn load() -> Result<Self, String> {
@@ -208,13 +208,6 @@ mod server_tests {
         assert_eq!(legacy.host, "legacy.example");
         assert!(legacy.servers.is_empty());
     }
-}
-
-fn config_dir() -> PathBuf {
-    dirs::config_dir()
-        .or_else(|| dirs::home_dir().map(|home| home.join(".config")))
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("valheim-modpack-studio")
 }
 
 pub fn default_staging_dir() -> PathBuf {
