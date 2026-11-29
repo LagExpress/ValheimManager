@@ -1,5 +1,5 @@
 @echo off
-REM Valheim Modpack Studio - Windows Build Script
+REM Valheim Manager - Windows Build Script
 REM Prerequisites: Rust (rustup) installed on Windows (https://rustup.rs/)
 cd /d "%~dp0.."
 set "VERSION="
@@ -10,7 +10,7 @@ if not defined VERSION (
 )
 
 echo ========================================================
-echo   Valheim Modpack Studio - Windows Build (Release)
+echo   Valheim Manager - Windows Build (Release)
 echo ========================================================
 
 cargo build --release
@@ -22,7 +22,7 @@ if %ERRORLEVEL% NEQ 0 (
 
 if not exist "dist" mkdir dist
 
-copy /Y "target\release\valheim-modpack-studio.exe" "dist\ValheimManager-%VERSION%.exe"
+copy /Y "target\release\valheim-manager.exe" "dist\ValheimManager-%VERSION%.exe"
 if errorlevel 1 exit /b 1
 
 echo.
