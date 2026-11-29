@@ -231,7 +231,10 @@ impl RemoteClient {
                 if error.kind() == std::io::ErrorKind::NotFound {
                     Ok(false)
                 } else {
-                    Err(format!("Could not inspect remote folder {}: {}", path, error))
+                    Err(format!(
+                        "Could not inspect remote folder {}: {}",
+                        path, error
+                    ))
                 }
             }
         }
