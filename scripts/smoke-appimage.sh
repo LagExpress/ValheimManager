@@ -40,7 +40,7 @@ for _ in {1..60}; do
         cat "$WORK/app.log" >&2
         exit 1
     fi
-    if xwininfo -name 'Valheim Modpack Studio' 2>/dev/null | grep -q 'Map State: IsViewable'; then
+    if xwininfo -name 'Valheim Manager' 2>/dev/null | grep -q 'Map State: IsViewable'; then
         sleep 2
         kill -0 "$APP_PID"
         printf 'Packaged application opened a mapped window. Logs: %s\n' "$WORK"
