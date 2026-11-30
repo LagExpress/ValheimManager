@@ -1,4 +1,5 @@
 use super::*;
+use crate::server_admin::AccessLists;
 use crate::sftp::WrapperReport;
 use eframe::{egui_wgpu, wgpu};
 
@@ -1347,6 +1348,59 @@ fn native_glass_probe() {
             }
         } else {
             assert!(!active, "Plain theme should not request a blur region");
+        }
+    }
+}
+
+#[test]
+fn server_manager_subtabs_render_across_responsive_matrix() {
+    let mut app = fixture();
+    app.active_tab = ActiveTab::ServerSync;
+    app.server_admin.snapshot = Some(ServerAdminSnapshot {
+        save_dir: "/.config/unity3d/IronGate/Valheim".into(),
+        worlds: vec![
+            RemoteWorldEntry {
+                name: "VILLaTACHITO".into(),
+                is_dir: true,
+                is_backup: false,
+                file_count: 2,
+                total_bytes: 1_048_576,
+                modified_epoch: Some(1_700_000_000),
+                files: vec![
+                    "/.config/unity3d/IronGate/Valheim/worlds_local/VILLaTACHITO/VILLaTACHITO.db"
+                        .into(),
+                ],
+            },
+            RemoteWorldEntry {
+                name: "VILLaTACHITO_backup_auto-20261130".into(),
+                is_dir: true,
+                is_backup: true,
+                file_count: 2,
+                total_bytes: 524_288,
+                modified_epoch: Some(1_700_000_000),
+                files: vec![],
+            },
+        ],
+        lists: AccessLists {
+            admins: "// Admins\n76561198000000001 // Host\n".into(),
+            banned: String::new(),
+            permitted: String::new(),
+        },
+    });
+    for sub in [ServerSubTab::SavesAccess, ServerSubTab::Backups] {
+        app.server_sub_tab = sub;
+        for theme in ThemePreset::ALL {
+            for language in [Language::English, Language::Spanish] {
+                let ctx = egui::Context::default();
+                crate::appearance::install_fonts(&ctx);
+                app.theme = theme;
+                app.language = language;
+                for size in SIZES {
+                    let mut output = render_in(&mut app, &ctx, size, 1.0);
+                    assert!(!output.shapes.is_empty(), "{sub:?} {theme:?} {size:?}");
+                    output.textures_delta.clear();
+                }
+            }
         }
     }
 }

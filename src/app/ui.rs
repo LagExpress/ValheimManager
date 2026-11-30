@@ -4,7 +4,7 @@ use components::{badge, card, field, path, primary};
 #[cfg(test)]
 mod tests;
 
-fn tr(language: Language, en: &'static str, es: &'static str) -> &'static str {
+pub(super) fn tr(language: Language, en: &'static str, es: &'static str) -> &'static str {
     if language == Language::Spanish {
         es
     } else {
@@ -38,6 +38,8 @@ impl eframe::App for ModpackApp {
             self.applied_theme = Some((self.theme, native));
         }
         self.poll_sync_events();
+        self.poll_admin_events();
+        self.poll_backup_events();
         self.poll_build_events();
         if let Some(receiver) = &self.open_receiver {
             if let Ok(result) = receiver.try_recv() {
@@ -145,6 +147,7 @@ impl ModpackApp {
                 );
             });
         self.build_version_dialog(ui.ctx());
+        self.world_confirm_dialog(ui.ctx());
     }
 
     fn saved_configurations(&mut self, ui: &mut Ui) {
@@ -1421,14 +1424,52 @@ impl ModpackApp {
     }
 
     fn ui_server_sync(&mut self, ui: &mut Ui) {
+        let language = self.language;
         components::centered_page(ui, |ui| {
-            self.page_heading(ui, self.language.sync_title(), self.language.sync_desc());
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(self.language.sync_title())
+                        .size(22.0)
+                        .strong(),
+                );
+                ui.separator();
+                for (tab, label) in [
+                    (ServerSubTab::Sync, tr(language, "Sync", "Sincronización")),
+                    (
+                        ServerSubTab::SavesAccess,
+                        tr(language, "Saves & Access", "Mundos y Accesos"),
+                    ),
+                    (
+                        ServerSubTab::Backups,
+                        tr(language, "Backups", "Copias de Seguridad"),
+                    ),
+                ] {
+                    if ui
+                        .selectable_label(self.server_sub_tab == tab, label)
+                        .clicked()
+                    {
+                        self.server_sub_tab = tab;
+                    }
+                }
+            });
+            ui.add_space(2.0);
         });
         egui::ScrollArea::vertical()
             .id_salt("sync_scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 components::centered_page(ui, |ui| {
+                    match self.server_sub_tab {
+                        ServerSubTab::SavesAccess => {
+                            self.ui_server_admin(ui);
+                            return;
+                        }
+                        ServerSubTab::Backups => {
+                            self.ui_server_backup(ui);
+                            return;
+                        }
+                        ServerSubTab::Sync => {}
+                    }
                     if let Some(warning) = self.sync.warning.clone() {
                         ui.colored_label(Palette::for_ui(ui).warning, warning);
                         if ui.small_button(self.language.btn_dismiss()).clicked() {

@@ -73,6 +73,29 @@ fn with_launcher_management(
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct RemoteEntry {
+    pub name: String,
+    pub is_dir: bool,
+    pub is_symlink: bool,
+    pub size: u64,
+    pub mtime: Option<u64>,
+}
+
+pub fn is_strictly_inside(path: &str, allowed_root: &str) -> bool {
+    let norm_root = format!("/{}", allowed_root.trim_matches('/'));
+    let norm_path = format!("/{}", path.trim_matches('/'));
+    if norm_root == "/" || norm_path == "/" {
+        return false;
+    }
+    if norm_path.split('/').any(|part| part == ".." || part == ".") {
+        return false;
+    }
+    norm_path
+        .strip_prefix(&norm_root)
+        .is_some_and(|rest| rest.starts_with('/') && rest.len() > 1)
+}
+
 pub struct RemoteClient {
     sftp: Sftp,
     _session: Session,
@@ -206,6 +229,183 @@ impl RemoteClient {
                     .map(|name| name.to_string())
             })
             .collect())
+    }
+
+    pub fn list_dir_entries(&self, dir: &str) -> Result<Vec<RemoteEntry>, String> {
+        match self.sftp.lstat(Path::new(dir)) {
+            Ok(stat) if stat.is_dir() => {}
+            Ok(stat) if stat.file_type() == FileType::Symlink => {
+                return Err(format!("Refusing to list symlinked directory: {}", dir));
+            }
+            Ok(_) => return Err(format!("Remote path is not a directory: {}", dir)),
+            Err(error) => {
+                let error = std::io::Error::from(error);
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    return Ok(Vec::new());
+                }
+                return Err(format!(
+                    "Could not inspect remote folder {}: {}",
+                    dir, error
+                ));
+            }
+        }
+
+        let entries = self
+            .sftp
+            .readdir(Path::new(dir))
+            .map_err(|e| format!("Could not list {}: {}", dir, e))?;
+
+        let mut out = Vec::new();
+        for (path, stat) in entries {
+            let Some(name) = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .filter(|name| *name != "." && *name != "..")
+            else {
+                continue;
+            };
+            out.push(RemoteEntry {
+                name: name.to_string(),
+                is_dir: stat.is_dir(),
+                is_symlink: stat.file_type() == FileType::Symlink,
+                size: stat.size.unwrap_or(0),
+                mtime: stat.mtime,
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn read_text_file(&self, remote: &str, max_bytes: usize) -> Result<Option<String>, String> {
+        match self.sftp.lstat(Path::new(remote)) {
+            Ok(stat) if stat.file_type() == FileType::Symlink => {
+                return Err(format!("Refusing to read remote symlink: {}", remote));
+            }
+            Ok(stat) if !stat.is_file() => {
+                return Err(format!("Remote path is not a regular file: {}", remote));
+            }
+            Ok(_) => {}
+            Err(error) => {
+                let error = std::io::Error::from(error);
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    return Ok(None);
+                }
+                return Err(format!("Could not inspect {}: {}", remote, error));
+            }
+        }
+
+        let mut file = self
+            .sftp
+            .open(Path::new(remote))
+            .map_err(|e| format!("Could not open {}: {}", remote, e))?;
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 8192];
+        loop {
+            let read = file
+                .read(&mut chunk)
+                .map_err(|e| format!("Could not read {}: {}", remote, e))?;
+            if read == 0 {
+                break;
+            }
+            if buf.len() + read > max_bytes {
+                return Err(format!(
+                    "Remote text file {} exceeds {} bytes",
+                    remote, max_bytes
+                ));
+            }
+            buf.extend_from_slice(&chunk[..read]);
+        }
+        String::from_utf8(buf)
+            .map(Some)
+            .map_err(|e| format!("Remote file {} is not valid UTF-8: {}", remote, e))
+    }
+
+    pub fn write_text_file(&self, remote: &str, content: &str) -> Result<(), String> {
+        if let Some((parent, _)) = remote.rsplit_once('/') {
+            if !parent.is_empty() {
+                self.ensure_dir(parent)?;
+            }
+        }
+        let mut target = self
+            .sftp
+            .create(Path::new(remote))
+            .map_err(|e| format!("Could not create {}: {}", remote, e))?;
+        target
+            .write_all(content.as_bytes())
+            .map_err(|e| format!("Could not write {}: {}", remote, e))?;
+        drop(target);
+        self.chmod(remote, 0o644)
+    }
+
+    pub fn download_file_to_writer(
+        &self,
+        remote: &str,
+        writer: &mut impl Write,
+    ) -> Result<u64, String> {
+        let stat = self
+            .sftp
+            .lstat(Path::new(remote))
+            .map_err(|e| format!("Could not inspect {}: {}", remote, e))?;
+        if stat.file_type() == FileType::Symlink {
+            return Err(format!("Refusing to download remote symlink: {}", remote));
+        }
+        if !stat.is_file() {
+            return Err(format!("Remote path is not a regular file: {}", remote));
+        }
+        let mut source = self
+            .sftp
+            .open(Path::new(remote))
+            .map_err(|e| format!("Could not open {}: {}", remote, e))?;
+        let mut buf = [0u8; 65536];
+        let mut total = 0u64;
+        loop {
+            let read = source
+                .read(&mut buf)
+                .map_err(|e| format!("Could not read {}: {}", remote, e))?;
+            if read == 0 {
+                break;
+            }
+            writer
+                .write_all(&buf[..read])
+                .map_err(|e| format!("Could not write local output for {}: {}", remote, e))?;
+            total += read as u64;
+        }
+        Ok(total)
+    }
+
+    pub fn remove_dir_recursive(&self, dir: &str, allowed_root: &str) -> Result<usize, String> {
+        if !is_strictly_inside(dir, allowed_root) {
+            return Err(format!(
+                "Refusing to delete {} outside allowed root {}",
+                dir, allowed_root
+            ));
+        }
+        let stat = self
+            .sftp
+            .lstat(Path::new(dir))
+            .map_err(|e| format!("Could not inspect {}: {}", dir, e))?;
+        if stat.file_type() == FileType::Symlink {
+            return Err(format!("Refusing to delete symlinked directory: {}", dir));
+        }
+        if !stat.is_dir() {
+            return Err(format!("Remote path is not a directory: {}", dir));
+        }
+
+        let mut removed = 0usize;
+        for entry in self.list_dir_entries(dir)? {
+            let child = format!("{}/{}", dir.trim_end_matches('/'), entry.name);
+            if entry.is_symlink {
+                return Err(format!("Refusing to delete symlink: {}", child));
+            } else if entry.is_dir {
+                removed += self.remove_dir_recursive(&child, allowed_root)?;
+            } else {
+                self.remove_file(&child)?;
+                removed += 1;
+            }
+        }
+        self.sftp
+            .rmdir(Path::new(dir))
+            .map_err(|e| format!("Could not remove directory {}: {}", dir, e))?;
+        Ok(removed + 1)
     }
 
     fn root_names(&self) -> Result<Vec<String>, String> {
@@ -787,5 +987,25 @@ mod launcher_policy_tests {
                 "/BepInEx/core/sub/helper.dll",
             ]
         );
+    }
+
+    #[test]
+    fn strictly_inside_rejects_traversal_and_root() {
+        assert!(is_strictly_inside(
+            "/.config/unity3d/IronGate/Valheim/worlds_local/MyWorld",
+            "/.config/unity3d/IronGate/Valheim/worlds_local"
+        ));
+        assert!(!is_strictly_inside(
+            "/.config/unity3d/IronGate/Valheim/worlds_local",
+            "/.config/unity3d/IronGate/Valheim/worlds_local"
+        ));
+        assert!(!is_strictly_inside(
+            "/.config/unity3d/IronGate/Valheim/worlds_local_evil/MyWorld",
+            "/.config/unity3d/IronGate/Valheim/worlds_local"
+        ));
+        assert!(!is_strictly_inside(
+            "/.config/unity3d/IronGate/Valheim/worlds_local/../adminlist.txt",
+            "/.config/unity3d/IronGate/Valheim/worlds_local"
+        ));
     }
 }

@@ -69,8 +69,8 @@ impl Language {
 
     pub fn tab_server_sync(&self) -> &'static str {
         match self {
-            Language::English => "Server Sync",
-            Language::Spanish => "Sincronización Servidor",
+            Language::English => "Server Manager",
+            Language::Spanish => "Administrador de Servidor",
         }
     }
 

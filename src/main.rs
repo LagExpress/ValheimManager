@@ -6,6 +6,8 @@ mod package_docs;
 mod packager;
 mod platform_effects;
 mod profile;
+mod server_admin;
+mod server_backup;
 mod settings;
 mod sftp;
 mod sync;

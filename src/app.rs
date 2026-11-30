@@ -13,6 +13,14 @@ use crate::profile::{
     get_gale_roots, get_r2modman_roots, list_profiles_in_dir, load_mods_from_profile,
     scan_profile_configs, ConfigCategory, ConfigItem, ModItem, ModManager,
 };
+use crate::server_admin::{
+    self, RemoteWorldEntry, ServerAdminAction, ServerAdminEvent, ServerAdminRequest,
+    ServerAdminSnapshot,
+};
+use crate::server_backup::{
+    self, BackupSelection, LocalBackupEntry, ServerBackupEvent, ServerBackupRequest,
+    ServerBackupSummary,
+};
 use crate::sftp::WrapperStatus;
 use crate::sync::{
     self, LogLevel, PreviewResult, Progress, SyncConfig, SyncEvent, SyncLog, SyncMode, SyncRequest,
@@ -25,6 +33,8 @@ mod saved;
 use saved::{BuildAttempt, BuildVersionPrompt};
 mod readme;
 use readme::ReadmePreview;
+mod ui_server_admin;
+mod ui_server_backup;
 
 #[derive(PartialEq, Eq, Clone, Copy)]
 pub enum ActiveTab {
@@ -41,6 +51,130 @@ pub enum PreviewTab {
     All,
     Uploads,
     Deletions,
+}
+
+#[derive(PartialEq, Eq, Clone, Copy, Debug, Default)]
+pub enum ServerSubTab {
+    #[default]
+    Sync,
+    SavesAccess,
+    Backups,
+}
+
+#[derive(PartialEq, Eq, Clone, Copy, Debug, Default)]
+pub enum WorldFilter {
+    #[default]
+    All,
+    Active,
+    Backups,
+}
+
+#[derive(PartialEq, Eq, Clone, Copy, Debug, Default)]
+pub enum AccessListTab {
+    #[default]
+    Admins,
+    Banned,
+    Permitted,
+}
+
+#[derive(Clone, Debug)]
+pub enum PendingWorldAction {
+    Delete(RemoteWorldEntry),
+    OverwriteUpload {
+        local_path: PathBuf,
+        world_name: String,
+        existing: RemoteWorldEntry,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct WorldConfirmPrompt {
+    pub action: PendingWorldAction,
+    pub backup_first: bool,
+}
+
+pub struct ServerAdminUiState {
+    pub running: bool,
+    pub cancel: Option<Arc<AtomicBool>>,
+    pub receiver: Option<Receiver<ServerAdminEvent>>,
+    pub progress: Option<Progress>,
+    pub logs: VecDeque<SyncLog>,
+    pub snapshot: Option<ServerAdminSnapshot>,
+    pub world_filter: WorldFilter,
+    pub list_tab: AccessListTab,
+    pub new_entry_id: String,
+    pub new_entry_note: String,
+    pub show_raw_lists: bool,
+    pub dirty_lists: bool,
+    pub confirm_prompt: Option<WorldConfirmPrompt>,
+}
+
+impl Default for ServerAdminUiState {
+    fn default() -> Self {
+        Self {
+            running: false,
+            cancel: None,
+            receiver: None,
+            progress: None,
+            logs: VecDeque::new(),
+            snapshot: None,
+            world_filter: WorldFilter::All,
+            list_tab: AccessListTab::Admins,
+            new_entry_id: String::new(),
+            new_entry_note: String::new(),
+            show_raw_lists: false,
+            dirty_lists: false,
+            confirm_prompt: None,
+        }
+    }
+}
+
+impl ServerAdminUiState {
+    pub fn push_log(&mut self, log: SyncLog) {
+        self.logs.push_back(log);
+        if self.logs.len() > 500 {
+            self.logs.pop_front();
+        }
+    }
+}
+
+pub struct ServerBackupUiState {
+    pub running: bool,
+    pub cancel: Option<Arc<AtomicBool>>,
+    pub receiver: Option<Receiver<ServerBackupEvent>>,
+    pub progress: Option<Progress>,
+    pub logs: VecDeque<SyncLog>,
+    pub selection: BackupSelection,
+    pub last_summary: Option<ServerBackupSummary>,
+    pub local_backups: Vec<LocalBackupEntry>,
+}
+
+impl ServerBackupUiState {
+    pub fn new(backup_dir: &str) -> Self {
+        let dir = sync::expand_tilde(backup_dir);
+        Self {
+            running: false,
+            cancel: None,
+            receiver: None,
+            progress: None,
+            logs: VecDeque::new(),
+            selection: BackupSelection::default(),
+            last_summary: None,
+            local_backups: server_backup::list_local_backups(&dir),
+        }
+    }
+
+    pub fn push_log(&mut self, log: SyncLog) {
+        self.logs.push_back(log);
+        if self.logs.len() > 500 {
+            self.logs.pop_front();
+        }
+    }
+
+    pub fn refresh_local_backups(&mut self, backup_dir: &str) {
+        let dir = sync::expand_tilde(backup_dir);
+        self.local_backups = server_backup::list_local_backups(&dir);
+    }
 }
 
 pub struct SyncUiState {
@@ -192,8 +326,11 @@ pub struct ModpackApp {
     pub build_progress: Option<(f32, String)>,
     pub build_receiver: Option<Receiver<BuildEvent>>,
 
-    // Server Sync
+    // Server Sync & Management
     pub sync: SyncUiState,
+    pub server_sub_tab: ServerSubTab,
+    pub server_admin: ServerAdminUiState,
+    pub server_backup: ServerBackupUiState,
 }
 
 pub enum BuildEvent {
@@ -281,6 +418,9 @@ impl Default for ModpackApp {
             building: false,
             build_progress: None,
             build_receiver: None,
+            server_sub_tab: ServerSubTab::Sync,
+            server_admin: ServerAdminUiState::default(),
+            server_backup: ServerBackupUiState::new(&sync.config.backup_dir),
             sync,
         };
 
@@ -446,6 +586,184 @@ impl ModpackApp {
             message: message.clone(),
         });
         self.status_message = Some((message, true));
+    }
+
+    pub fn any_server_op_running(&self) -> bool {
+        self.sync.running || self.server_admin.running || self.server_backup.running
+    }
+
+    fn poll_admin_events(&mut self) {
+        let mut events = Vec::new();
+        if let Some(rx) = &self.server_admin.receiver {
+            while let Ok(event) = rx.try_recv() {
+                events.push(event);
+            }
+        }
+        let mut finished = false;
+        for event in events {
+            match event {
+                ServerAdminEvent::Progress(p) => self.server_admin.progress = Some(p),
+                ServerAdminEvent::Log(l) => self.server_admin.push_log(l),
+                ServerAdminEvent::Snapshot(snap) => {
+                    self.server_admin.snapshot = Some(snap);
+                    self.server_admin.dirty_lists = false;
+                }
+                ServerAdminEvent::Completed(res) => {
+                    finished = true;
+                    match res {
+                        Ok(msg) => {
+                            self.server_admin.push_log(SyncLog {
+                                level: LogLevel::Success,
+                                message: msg.clone(),
+                            });
+                            self.status_message = Some((msg, false));
+                        }
+                        Err(err) => {
+                            self.server_admin.push_log(SyncLog {
+                                level: LogLevel::Error,
+                                message: err.clone(),
+                            });
+                            self.status_message = Some((err, true));
+                        }
+                    }
+                }
+            }
+        }
+        if finished {
+            self.server_admin.running = false;
+            self.server_admin.cancel = None;
+            self.server_admin.receiver = None;
+            self.server_admin.progress = None;
+            self.server_backup
+                .refresh_local_backups(&self.sync.config.backup_dir);
+        }
+    }
+
+    fn poll_backup_events(&mut self) {
+        let mut events = Vec::new();
+        if let Some(rx) = &self.server_backup.receiver {
+            while let Ok(event) = rx.try_recv() {
+                events.push(event);
+            }
+        }
+        let mut finished = false;
+        for event in events {
+            match event {
+                ServerBackupEvent::Progress(p) => self.server_backup.progress = Some(p),
+                ServerBackupEvent::Log(l) => self.server_backup.push_log(l),
+                ServerBackupEvent::Finished(res) => {
+                    finished = true;
+                    match res {
+                        Ok(summary) => {
+                            let msg = format!(
+                                "Backup complete: {} files ({:.2} MB)",
+                                summary.file_count,
+                                summary.total_bytes as f64 / 1_048_576.0
+                            );
+                            self.server_backup.last_summary = Some(summary);
+                            self.status_message = Some((msg, false));
+                        }
+                        Err(err) => {
+                            self.server_backup.push_log(SyncLog {
+                                level: LogLevel::Error,
+                                message: err.clone(),
+                            });
+                            self.status_message = Some((err, true));
+                        }
+                    }
+                }
+            }
+        }
+        if finished {
+            self.server_backup.running = false;
+            self.server_backup.cancel = None;
+            self.server_backup.receiver = None;
+            self.server_backup.progress = None;
+            self.server_backup
+                .refresh_local_backups(&self.sync.config.backup_dir);
+        }
+    }
+
+    fn start_admin_action(&mut self, action: ServerAdminAction, ctx: &egui::Context) {
+        if self.any_server_op_running() {
+            return;
+        }
+        let _ = self.sync.persist();
+        let (tx, rx) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.server_admin.running = true;
+        self.server_admin.cancel = Some(cancel.clone());
+        self.server_admin.receiver = Some(rx);
+        self.server_admin.progress = None;
+        self.server_admin.push_log(SyncLog {
+            level: LogLevel::Info,
+            message: "Starting server operation...".into(),
+        });
+
+        let request = ServerAdminRequest {
+            config: self.sync.config.clone(),
+            action,
+            cancel,
+        };
+        let repaint_ctx = ctx.clone();
+        server_admin::spawn_admin_worker(
+            request,
+            Arc::new(move |event| {
+                let _ = tx.send(event);
+                repaint_ctx.request_repaint();
+            }),
+        );
+    }
+
+    fn start_backup(&mut self, ctx: &egui::Context) {
+        if self.any_server_op_running() {
+            return;
+        }
+        let _ = self.sync.persist();
+        let output_dir = sync::expand_tilde(&self.sync.config.backup_dir);
+        if output_dir.as_os_str().is_empty() {
+            self.status_message = Some(("Backup folder cannot be empty.".into(), true));
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.server_backup.running = true;
+        self.server_backup.cancel = Some(cancel.clone());
+        self.server_backup.receiver = Some(rx);
+        self.server_backup.progress = None;
+        self.server_backup.push_log(SyncLog {
+            level: LogLevel::Info,
+            message: "Starting server backup...".into(),
+        });
+
+        let request = ServerBackupRequest {
+            config: self.sync.config.clone(),
+            selection: self.server_backup.selection.clone(),
+            output_dir,
+            cancel,
+        };
+        let repaint_ctx = ctx.clone();
+        server_backup::spawn_backup_worker(
+            request,
+            Arc::new(move |event| {
+                let _ = tx.send(event);
+                repaint_ctx.request_repaint();
+            }),
+        );
+    }
+
+    fn open_backup_dir(&mut self, ctx: &egui::Context) {
+        let dir = sync::expand_tilde(&self.sync.config.backup_dir);
+        let _ = std::fs::create_dir_all(&dir);
+        let (tx, rx) = mpsc::channel();
+        self.open_receiver = Some(rx);
+        let repaint_ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let result =
+                opener::open(&dir).map_err(|e| format!("Could not open {}: {}", dir.display(), e));
+            let _ = tx.send(result);
+            repaint_ctx.request_repaint();
+        });
     }
 
     fn poll_sync_events(&mut self) {
