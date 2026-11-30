@@ -14,6 +14,8 @@ pub const WRAPPER_BIN_PATH: &str = "/valheim_server.x86_64.bin";
 pub const DATA_LINK_PATH: &str = "/valheim_server.x86_64_Data";
 pub const DATA_TARGET: &str = "valheim_server_Data";
 pub const DOORSTOP_LIBS_PATH: &str = "/doorstop_libs";
+pub const DOORSTOP_LIB_FILE_PATH: &str = "/doorstop_libs/libdoorstop_x64.so";
+pub const BEPINEX_PRELOADER_PATH: &str = "/BepInEx/core/BepInEx.Preloader.dll";
 pub const WRAPPER_SCRIPT: &str = include_str!("assets/valheim_server_wrapper.sh");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -237,6 +239,47 @@ impl RemoteClient {
                     ))
                 }
             }
+        }
+    }
+
+    fn remote_file_exists(&self, path: &str) -> Result<bool, String> {
+        match self.sftp.lstat(Path::new(path)) {
+            Ok(stat) if stat.is_file() => Ok(true),
+            Ok(stat) if stat.file_type() == FileType::Symlink => Err(format!(
+                "Refusing to use remote symlink as a file: {}",
+                path
+            )),
+            Ok(_) => Err(format!("Remote path is not a file: {}", path)),
+            Err(error) => {
+                let error = std::io::Error::from(error);
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    Ok(false)
+                } else {
+                    Err(format!("Could not inspect remote file {}: {}", path, error))
+                }
+            }
+        }
+    }
+
+    fn check_bepinex_runtime_files(&self, report: &mut WrapperReport) {
+        if report.doorstop_libs_present {
+            match self.remote_file_exists(DOORSTOP_LIB_FILE_PATH) {
+                Ok(true) => {}
+                Ok(false) => report.warnings.push(format!(
+                    "Doorstop library is missing: {}. Upload BepInExPack_Valheim so mods can load.",
+                    DOORSTOP_LIB_FILE_PATH
+                )),
+                Err(error) => report.warnings.push(error),
+            }
+        }
+
+        match self.remote_file_exists(BEPINEX_PRELOADER_PATH) {
+            Ok(true) => {}
+            Ok(false) => report.warnings.push(format!(
+                "BepInEx preloader is missing: {}. Upload BepInEx/core from BepInExPack_Valheim so mods can load.",
+                BEPINEX_PRELOADER_PATH
+            )),
+            Err(error) => report.warnings.push(error),
         }
     }
 
@@ -485,6 +528,7 @@ impl RemoteClient {
             report.status = WrapperStatus::Missing;
         }
 
+        self.check_bepinex_runtime_files(&mut report);
         Ok(report)
     }
 
@@ -566,6 +610,7 @@ impl RemoteClient {
             }
         }
 
+        self.check_bepinex_runtime_files(&mut report);
         Ok(report)
     }
 }
@@ -612,7 +657,13 @@ mod launcher_policy_tests {
     #[test]
     fn wrapper_and_remote_path_use_the_same_doorstop_library_folder() {
         assert_eq!(DOORSTOP_LIBS_PATH, "/doorstop_libs");
+        assert_eq!(DOORSTOP_LIB_FILE_PATH, "/doorstop_libs/libdoorstop_x64.so");
+        assert_eq!(
+            BEPINEX_PRELOADER_PATH,
+            "/BepInEx/core/BepInEx.Preloader.dll"
+        );
         assert!(WRAPPER_SCRIPT.contains("$BASEDIR/doorstop_libs"));
         assert!(WRAPPER_SCRIPT.contains("$BASEDIR/doorstop_libs/libdoorstop_x64.so"));
+        assert!(WRAPPER_SCRIPT.contains("$BASEDIR/BepInEx/core/BepInEx.Preloader.dll"));
     }
 }
