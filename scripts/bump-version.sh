@@ -22,7 +22,7 @@ major, minor, patch = int(match.group(1)), int(match.group(2)), int(match.group(
 old_ver = f"{major}.{minor}.{patch}"
 new_ver = f"{major}.{minor}.{patch + 1}"
 
-new_toml = toml_text[:match.start(1)] + new_ver + toml_text[match.end(1):]
+new_toml = toml_text[:match.start(1)] + new_ver + toml_text[match.end(3):]
 cargo_toml.write_text(new_toml, encoding="utf-8")
 
 lock_text = cargo_lock.read_text(encoding="utf-8")
