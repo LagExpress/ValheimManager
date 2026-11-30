@@ -11,19 +11,30 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   prepare:
     name: Read version and verify release tag
+    if: github.event_name != 'push' || (!contains(github.event.head_commit.message, '[skip ci]') && !startsWith(github.event.head_commit.message, 'chore(release):'))
     runs-on: ubuntu-22.04
     timeout-minutes: 5
+    permissions:
+      contents: write
     outputs:
       version: ${{ steps.package.outputs.version }}
+      release_sha: ${{ steps.package.outputs.release_sha }}
+      source_sha: ${{ steps.package.outputs.source_sha }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
 
-      - name: Read package version and verify release tag
+      - name: Resolve version and bump on main
         id: package
         shell: bash
         run: |
@@ -32,12 +43,32 @@ jobs:
             echo "Could not read version from Cargo.toml" >&2
             exit 1
           fi
-          if [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "Release tag $GITHUB_REF_NAME does not match Cargo version $version" >&2
-            exit 1
+
+          release_sha="$GITHUB_SHA"
+          source_sha="$GITHUB_SHA"
+
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+              echo "Release tag $GITHUB_REF_NAME does not match Cargo version $version" >&2
+              exit 1
+            fi
+          elif [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ]]; then
+            if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null 2>&1; then
+              version=$(bash scripts/bump-version.sh)
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git add Cargo.toml Cargo.lock
+              git commit -m "chore(release): bump version to v${version} [skip ci]"
+              git push origin HEAD:main
+              release_sha=$(git rev-parse HEAD)
+            fi
           fi
-          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
-          bash scripts/release-notes.sh "$version" > /dev/null
+
+          {
+            printf 'version=%s\n' "$version"
+            printf 'release_sha=%s\n' "$release_sha"
+            printf 'source_sha=%s\n' "$source_sha"
+          } >> "$GITHUB_OUTPUT"
 
   quality:
     name: Format, lint, and test
@@ -48,6 +79,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.release_sha }}
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@1.98.1
@@ -87,6 +120,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.release_sha }}
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@1.98.1
@@ -139,6 +174,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.release_sha }}
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@1.98.1
@@ -176,9 +213,13 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
     permissions:
       contents: write
+      pull-requests: read
     steps:
-      - name: Check out the release tag
+      - name: Check out the release commit
         uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.release_sha }}
+          fetch-depth: 2
 
       - name: Check if release should be published
         id: release_check
@@ -205,7 +246,10 @@ jobs:
       - name: Read release changelog
         if: steps.release_check.outputs.should_publish == 'true'
         shell: bash
-        run: bash scripts/release-notes.sh "$VERSION" > "$RUNNER_TEMP/release-notes.md"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: bash scripts/resolve-release-notes.sh "$VERSION" "${{ needs.prepare.outputs.source_sha }}" > "$RUNNER_TEMP/release-notes.md"
 
       - name: Download Linux AppImage
         if: steps.release_check.outputs.should_publish == 'true'
@@ -235,7 +279,7 @@ jobs:
         uses: softprops/action-gh-release@v3.0.3
         with:
           tag_name: v${{ needs.prepare.outputs.version }}
-          target_commitish: ${{ github.sha }}
+          target_commitish: ${{ needs.prepare.outputs.release_sha }}
           name: ValheimManager v${{ needs.prepare.outputs.version }}
           body_path: ${{ runner.temp }}/release-notes.md
           generate_release_notes: false

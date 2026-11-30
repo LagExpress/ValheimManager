@@ -18,6 +18,8 @@ pub const STATE_FILE_NAME: &str = ".sync_state.json";
 pub const IGNORE_FILE_NAME: &str = ".sync_ignore";
 
 pub const DEFAULT_IGNORED_PATTERNS: &[&str] = &[
+    "config/PUP_FPS",
+    "config/PUP_FPS/*",
     "config/PUPSafeGraustenCombiner",
     "config/PUPSafeGraustenCombiner/*",
     "config/PlanBuild/blueprints",
@@ -26,6 +28,16 @@ pub const DEFAULT_IGNORED_PATTERNS: &[&str] = &[
     "config/PauseMyServer.state.json",
     "*.state.json",
 ];
+
+pub const DEFAULT_VALHEIM_SAVE_DIR: &str = "/.config/unity3d/IronGate/Valheim";
+
+fn default_valheim_save_dir() -> String {
+    DEFAULT_VALHEIM_SAVE_DIR.to_string()
+}
+
+fn default_backup_dir_string() -> String {
+    default_backup_dir().display().to_string()
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -40,6 +52,10 @@ pub struct SyncConfig {
     #[serde(default)]
     pub host_key_sha256: String,
     pub staging_dir: String,
+    #[serde(default = "default_valheim_save_dir")]
+    pub valheim_save_dir: String,
+    #[serde(default = "default_backup_dir_string")]
+    pub backup_dir: String,
     pub auto_refresh_staging: bool,
     pub manage_bepinex_launcher: bool,
     pub language: Option<crate::i18n::Language>,
@@ -63,6 +79,8 @@ impl Default for SyncConfig {
             password: String::new(),
             host_key_sha256: String::new(),
             staging_dir: default_staging_dir().display().to_string(),
+            valheim_save_dir: default_valheim_save_dir(),
+            backup_dir: default_backup_dir_string(),
             auto_refresh_staging: true,
             manage_bepinex_launcher: false,
             language: None,
@@ -215,6 +233,13 @@ pub fn default_staging_dir() -> PathBuf {
         .or_else(|| dirs::home_dir().map(|home| home.join("Desktop")))
         .unwrap_or_else(|| PathBuf::from("."))
         .join("valheim")
+}
+
+pub fn default_backup_dir() -> PathBuf {
+    dirs::desktop_dir()
+        .or_else(|| dirs::home_dir().map(|home| home.join("Desktop")))
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("valheim-backups")
 }
 
 pub fn expand_tilde(path: &str) -> PathBuf {

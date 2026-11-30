@@ -315,7 +315,7 @@ pub fn scan_profile_configs(profile_dir: &Path) -> Vec<ConfigItem> {
     let sensitive_re =
         Regex::new(r"(?i)quickconnect|player_\d+|credential|secret|token|\.dat$").unwrap();
     let cache_re =
-        Regex::new(r"(?i)MultiplayerClientCache|Reports|ClusterCache|\.records$|\.log$").unwrap();
+        Regex::new(r"(?i)MultiplayerClientCache|Reports|ClusterCache|PUPSafeGraustenCombiner|SafeState_|\.records$|\.log$").unwrap();
 
     if let Ok(entries) = std::fs::read_dir(&config_dir) {
         for entry in entries.flatten() {
@@ -359,7 +359,7 @@ fn is_pure_cache_dir(dir: &Path) -> bool {
         return false;
     }
     let cache_re =
-        Regex::new(r"(?i)MultiplayerClientCache|Reports|ClusterCache|\.records$|\.log$").unwrap();
+        Regex::new(r"(?i)MultiplayerClientCache|Reports|ClusterCache|PUPSafeGraustenCombiner|SafeState_|\.records$|\.log$").unwrap();
     if let Ok(children) = std::fs::read_dir(dir) {
         let list: Vec<_> = children.flatten().collect();
         if list.is_empty() {
@@ -371,4 +371,37 @@ fn is_pure_cache_dir(dir: &Path) -> bool {
         });
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pup_fps_configs_classify_cache_and_safe_correctly() {
+        let temp = tempfile::tempdir().unwrap();
+        let config_dir = temp.path().join("BepInEx").join("config");
+        std::fs::create_dir_all(config_dir.join("PUP_FPS/MultiplayerClientCache")).unwrap();
+        std::fs::create_dir_all(config_dir.join("PUPSafeGraustenCombiner")).unwrap();
+        std::fs::write(config_dir.join("PUP FPS.cfg"), b"[Baking]\n").unwrap();
+        std::fs::write(
+            config_dir.join("PUPSafeGraustenCombiner/SafeState_World_solo.txt"),
+            b"state",
+        )
+        .unwrap();
+
+        let items = scan_profile_configs(temp.path());
+        let by_name: std::collections::HashMap<_, _> =
+            items.into_iter().map(|i| (i.name.clone(), i)).collect();
+
+        assert_eq!(by_name["PUP FPS.cfg"].category, ConfigCategory::Safe);
+        assert!(by_name["PUP FPS.cfg"].selected);
+        assert_eq!(by_name["PUP_FPS"].category, ConfigCategory::Cache);
+        assert!(!by_name["PUP_FPS"].selected);
+        assert_eq!(
+            by_name["PUPSafeGraustenCombiner"].category,
+            ConfigCategory::Cache
+        );
+        assert!(!by_name["PUPSafeGraustenCombiner"].selected);
+    }
 }

@@ -57,9 +57,11 @@ never read, migrated, or deleted by the application.
 | Cached README/changelog preview and effective build version | `src/app/readme.rs` |
 | Staging, hashes, ignore matching, sync requests/events | `src/sync.rs` |
 | SSH host-key validation, SFTP operations, launcher repair | `src/sftp.rs` |
+| Server worlds/saves & access list management | `src/server_admin.rs`, `src/app/ui_server_admin.rs` |
+| Full & selective SFTP-to-ZIP server backups | `src/server_backup.rs`, `src/app/ui_server_backup.rs` |
 | UI fixtures, responsive tests, optional visual/native tools | `src/app/ui/tests.rs` |
 | Desktop packaging | `scripts/build-appimage.sh`, `scripts/build-windows.sh`, `scripts/build-windows.bat` |
-| Release descriptions and CI | `CHANGELOG.md`, `scripts/release-notes.sh`, `.github/workflows/release.yml` |
+| Release descriptions, CI bumping, and workflows | `CHANGELOG.md`, `scripts/release-notes.sh`, `scripts/bump-version.sh`, `scripts/resolve-release-notes.sh`, `.github/workflows/release.yml` |
 
 `valheim-pack.js` is the original CLI/reference implementation, not the desktop
 application entry point. It has no npm application to build. Keep its syntax
@@ -251,10 +253,13 @@ changes need syntax/actionlint checks and the relevant script exercised.
 
 - Read the application version from `Cargo.toml`; never assume a version from
   this guide. Application versions and user modpack versions are independent.
-- For an application release, update the package version and lockfile, add a
-  matching `CHANGELOG.md` entry, and update current README examples as needed.
-  Every merge to `main` should include a version bump (`Cargo.toml`, `Cargo.lock`,
-  and `CHANGELOG.md`) so CI automatically publishes a release.
+- On every merge/push to `main` where `v<version>` already exists on `origin`,
+  CI automatically increments the patch version in `Cargo.toml` and `Cargo.lock`
+  via `scripts/bump-version.sh`, commits `chore(release): bump version to v<new> [skip ci]`,
+  and publishes the release. Leave `CHANGELOG.md` untouched unless manually
+  authoring a release entry; `scripts/resolve-release-notes.sh` prefers
+  `CHANGELOG.md` if present, otherwise uses the merged PR title/body, or falls
+  back to a generic editable description.
   Do not move existing tags just to edit release descriptions or documentation.
 - Changelog headings use `## [<version>] - YYYY-MM-DD`. Use **Added**, **Changed**,
   **Fixed**, **Removed**, and **Security** only when applicable. Write concise,
