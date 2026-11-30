@@ -1030,7 +1030,10 @@ fn run_sync(request: &SyncRequest, sink: &EventSink) -> Result<SyncSummary, Stri
             LogLevel::Info,
             "Checking server binary and wrapper...",
         );
-        let report = client.check_and_fix_wrapper(request.config.manage_bepinex_launcher)?;
+        let report = client.check_and_fix_wrapper(
+            request.config.manage_bepinex_launcher,
+            request.source_bepinex.as_deref(),
+        )?;
         log_wrapper_report(sink, &report);
         summary.wrapper = Some(report);
         summary.elapsed_secs = started.elapsed().as_secs_f32();
@@ -1160,7 +1163,10 @@ fn run_sync(request: &SyncRequest, sink: &EventSink) -> Result<SyncSummary, Stri
             "Checking server binary and wrapper...",
         );
     }
-    match client.check_and_fix_wrapper(request.config.manage_bepinex_launcher) {
+    match client.check_and_fix_wrapper(
+        request.config.manage_bepinex_launcher,
+        request.source_bepinex.as_deref(),
+    ) {
         Ok(report) => {
             log_wrapper_report(sink, &report);
             summary.wrapper = Some(report);
@@ -1425,6 +1431,20 @@ fn log_wrapper_report(sink: &EventSink, report: &WrapperReport) {
             sink,
             LogLevel::Success,
             "Created the Doorstop library folder.",
+        );
+    }
+    if report.doorstop_lib_uploaded {
+        log(
+            sink,
+            LogLevel::Success,
+            "Uploaded Doorstop library (libdoorstop_x64.so).",
+        );
+    }
+    if report.bepinex_core_uploaded {
+        log(
+            sink,
+            LogLevel::Success,
+            "Uploaded BepInEx/core runtime files.",
         );
     }
     if report.symlink_created {

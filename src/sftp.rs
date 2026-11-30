@@ -1,10 +1,12 @@
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ssh2::{FileStat, FileType, HashType, Session, Sftp};
+use walkdir::WalkDir;
 
 use crate::sync::IgnoreMatcher;
 
@@ -50,6 +52,8 @@ pub struct WrapperReport {
     pub symlink_present: bool,
     pub doorstop_libs_created: bool,
     pub doorstop_libs_present: bool,
+    pub doorstop_lib_uploaded: bool,
+    pub bepinex_core_uploaded: bool,
     pub warnings: Vec<String>,
 }
 
@@ -532,11 +536,20 @@ impl RemoteClient {
         Ok(report)
     }
 
-    pub fn check_and_fix_wrapper(&self, enabled: bool) -> Result<WrapperReport, String> {
-        with_launcher_management(enabled, || self.check_and_fix_wrapper_enabled())
+    pub fn check_and_fix_wrapper(
+        &self,
+        enabled: bool,
+        source_bepinex: Option<&Path>,
+    ) -> Result<WrapperReport, String> {
+        with_launcher_management(enabled, || {
+            self.check_and_fix_wrapper_enabled(source_bepinex)
+        })
     }
 
-    fn check_and_fix_wrapper_enabled(&self) -> Result<WrapperReport, String> {
+    fn check_and_fix_wrapper_enabled(
+        &self,
+        source_bepinex: Option<&Path>,
+    ) -> Result<WrapperReport, String> {
         let names = self.root_names()?;
         let mut report = WrapperReport::default();
         let mut needs_install = false;
@@ -610,9 +623,92 @@ impl RemoteClient {
             }
         }
 
+        if report.doorstop_libs_present && !self.remote_file_exists(DOORSTOP_LIB_FILE_PATH)? {
+            if let Some(local_lib) = source_bepinex.and_then(find_local_doorstop_lib) {
+                self.upload(&local_lib, DOORSTOP_LIB_FILE_PATH)?;
+                report.doorstop_lib_uploaded = true;
+            }
+        }
+
+        if !self.remote_file_exists(BEPINEX_PRELOADER_PATH)? {
+            if let Some(source) = source_bepinex {
+                if let Ok(core_files) = collect_bepinex_core_files(source) {
+                    let mut created_dirs = HashSet::new();
+                    for (local_path, remote_path) in core_files {
+                        if let Some((parent, _)) = remote_path.rsplit_once('/') {
+                            if !parent.is_empty() && created_dirs.insert(parent.to_string()) {
+                                self.ensure_dir(parent)?;
+                            }
+                        }
+                        self.upload(&local_path, &remote_path)?;
+                    }
+                    report.bepinex_core_uploaded = true;
+                }
+            }
+        }
+
         self.check_bepinex_runtime_files(&mut report);
         Ok(report)
     }
+}
+
+fn find_local_doorstop_lib(source_bepinex: &Path) -> Option<PathBuf> {
+    let candidate = source_bepinex
+        .parent()?
+        .join("doorstop_libs")
+        .join("libdoorstop_x64.so");
+    let meta = std::fs::symlink_metadata(&candidate).ok()?;
+    if meta.file_type().is_file() && !meta.file_type().is_symlink() {
+        Some(candidate)
+    } else {
+        None
+    }
+}
+
+fn collect_bepinex_core_files(source_bepinex: &Path) -> Result<Vec<(PathBuf, String)>, String> {
+    let core_dir = source_bepinex.join("core");
+    let preloader = core_dir.join("BepInEx.Preloader.dll");
+    let preloader_meta = std::fs::symlink_metadata(&preloader).map_err(|e| {
+        format!(
+            "Local BepInEx preloader not found at {}: {}",
+            preloader.display(),
+            e
+        )
+    })?;
+    if !preloader_meta.file_type().is_file() || preloader_meta.file_type().is_symlink() {
+        return Err(format!(
+            "Local BepInEx preloader is not a regular file: {}",
+            preloader.display()
+        ));
+    }
+
+    let mut files = Vec::new();
+    for entry in WalkDir::new(&core_dir).follow_links(false) {
+        let entry = entry.map_err(|e| format!("Could not walk {}: {}", core_dir.display(), e))?;
+        if entry.file_type().is_symlink() {
+            return Err(format!(
+                "Refusing to upload symlink from BepInEx/core: {}",
+                entry.path().display()
+            ));
+        }
+        if entry.file_type().is_file() {
+            let rel = entry
+                .path()
+                .strip_prefix(&core_dir)
+                .map_err(|e| format!("Could not compute relative path: {}", e))?;
+            let rel_str = rel
+                .iter()
+                .map(|part| part.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            files.push((
+                entry.path().to_path_buf(),
+                format!("{}/core/{}", REMOTE_ROOT, rel_str),
+            ));
+        }
+    }
+    files.sort_by(|a, b| a.1.cmp(&b.1));
+    Ok(files)
 }
 
 fn hex_bytes(bytes: &[u8]) -> String {
@@ -665,5 +761,31 @@ mod launcher_policy_tests {
         assert!(WRAPPER_SCRIPT.contains("$BASEDIR/doorstop_libs"));
         assert!(WRAPPER_SCRIPT.contains("$BASEDIR/doorstop_libs/libdoorstop_x64.so"));
         assert!(WRAPPER_SCRIPT.contains("$BASEDIR/BepInEx/core/BepInEx.Preloader.dll"));
+    }
+
+    #[test]
+    fn local_doorstop_and_bepinex_core_discovery() {
+        let temp = tempfile::tempdir().unwrap();
+        let bepinex = temp.path().join("BepInEx");
+        std::fs::create_dir_all(bepinex.join("core").join("sub")).unwrap();
+        assert!(find_local_doorstop_lib(&bepinex).is_none());
+        assert!(collect_bepinex_core_files(&bepinex).is_err());
+
+        std::fs::create_dir_all(temp.path().join("doorstop_libs")).unwrap();
+        let doorstop = temp.path().join("doorstop_libs").join("libdoorstop_x64.so");
+        std::fs::write(&doorstop, b"so").unwrap();
+        assert_eq!(find_local_doorstop_lib(&bepinex), Some(doorstop));
+
+        std::fs::write(bepinex.join("core").join("BepInEx.Preloader.dll"), b"dll").unwrap();
+        std::fs::write(bepinex.join("core").join("sub").join("helper.dll"), b"sub").unwrap();
+        let collected = collect_bepinex_core_files(&bepinex).unwrap();
+        let remote_paths: Vec<&str> = collected.iter().map(|(_, r)| r.as_str()).collect();
+        assert_eq!(
+            remote_paths,
+            vec![
+                "/BepInEx/core/BepInEx.Preloader.dll",
+                "/BepInEx/core/sub/helper.dll",
+            ]
+        );
     }
 }
