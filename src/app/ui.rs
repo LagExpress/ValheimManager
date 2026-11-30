@@ -2094,7 +2094,8 @@ impl ModpackApp {
             }
             egui::ScrollArea::vertical()
                 .id_salt("log_rows")
-                .max_height(520.0)
+                .min_scrolled_height(280.0)
+                .max_height(680.0)
                 .auto_shrink([false, true])
                 .stick_to_bottom(self.sync.log_autoscroll)
                 .show_viewport(ui, |ui, viewport| {

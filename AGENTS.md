@@ -253,9 +253,9 @@ changes need syntax/actionlint checks and the relevant script exercised.
   this guide. Application versions and user modpack versions are independent.
 - For an application release, update the package version and lockfile, add a
   matching `CHANGELOG.md` entry, and update current README examples as needed.
-  Do not bump application versions or move existing tags just to edit release
-  descriptions or documentation. Commit/push/tag/publish within the scope the
-  user has authorized; do not infer a new release from every edit.
+  Every merge to `main` should include a version bump (`Cargo.toml`, `Cargo.lock`,
+  and `CHANGELOG.md`) so CI automatically publishes a release.
+  Do not move existing tags just to edit release descriptions or documentation.
 - Changelog headings use `## [<version>] - YYYY-MM-DD`. Use **Added**, **Changed**,
   **Fixed**, **Removed**, and **Security** only when applicable. Write concise,
   factual entries for that version, without conversational summaries, test

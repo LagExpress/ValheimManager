@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -1059,13 +1059,16 @@ fn run_sync(request: &SyncRequest, sink: &EventSink) -> Result<SyncSummary, Stri
         }
     };
 
-    let mut files_to_upload: Vec<String> = current_hashes
-        .iter()
-        .filter(|(rel, hash)| force_all || last_state.get(*rel) != Some(*hash))
-        .map(|(rel, _)| rel.clone())
+    let local_sizes: BTreeMap<String, u64> = current_hashes
+        .keys()
+        .filter_map(|rel| {
+            std::fs::metadata(staging.join(rel))
+                .ok()
+                .map(|m| (rel.clone(), m.len()))
+        })
         .collect();
 
-    let mut files_to_delete = Vec::new();
+    let mut remote_files_map: Option<BTreeMap<String, Option<u64>>> = None;
     let mut remote_count = 0;
 
     if delete_removed {
@@ -1092,25 +1095,11 @@ fn run_sync(request: &SyncRequest, sink: &EventSink) -> Result<SyncSummary, Stri
                 &ignore_matcher,
             )?;
 
-            let mut remote_files: HashSet<String> = HashSet::new();
+            let mut remote_files: BTreeMap<String, Option<u64>> = BTreeMap::new();
             remote_files.extend(remote_config);
             remote_files.extend(remote_plugins);
             remote_count = remote_files.len();
-
-            files_to_delete = remote_files
-                .iter()
-                .filter(|file| {
-                    !current_hashes.contains_key(*file) && !ignore_matcher.is_ignored(file.as_str())
-                })
-                .cloned()
-                .collect();
-            files_to_delete.sort();
-
-            for rel in current_hashes.keys() {
-                if !remote_files.contains(rel) {
-                    files_to_upload.push(rel.clone());
-                }
-            }
+            remote_files_map = Some(remote_files);
 
             log(
                 sink,
@@ -1120,8 +1109,14 @@ fn run_sync(request: &SyncRequest, sink: &EventSink) -> Result<SyncSummary, Stri
         }
     }
 
-    files_to_upload.sort();
-    files_to_upload.dedup();
+    let (files_to_upload, files_to_delete) = plan_sync_changes(
+        &current_hashes,
+        &local_sizes,
+        &last_state,
+        remote_files_map.as_ref(),
+        &ignore_matcher,
+        force_all,
+    );
 
     if request.mode == SyncMode::Preview {
         if request.config.manage_bepinex_launcher {
@@ -1344,6 +1339,55 @@ fn parent_remote(remote: &str) -> &str {
 fn is_safe_remote_rel(rel: &str) -> bool {
     (rel.starts_with("config/") || rel.starts_with("plugins/"))
         && !rel.split('/').any(|part| part == "..")
+}
+
+fn plan_sync_changes(
+    current_hashes: &BTreeMap<String, String>,
+    local_sizes: &BTreeMap<String, u64>,
+    last_state: &BTreeMap<String, String>,
+    remote_files: Option<&BTreeMap<String, Option<u64>>>,
+    ignore_matcher: &IgnoreMatcher,
+    force_all: bool,
+) -> (Vec<String>, Vec<String>) {
+    let mut files_to_upload: Vec<String> = current_hashes
+        .iter()
+        .filter(|(rel, hash)| {
+            if force_all {
+                return true;
+            }
+            if let Some(remote) = remote_files {
+                let Some(remote_size) = remote.get(*rel) else {
+                    return true;
+                };
+                if let Some(prev_hash) = last_state.get(*rel) {
+                    return prev_hash != *hash;
+                }
+                return match (remote_size, local_sizes.get(*rel)) {
+                    (Some(r_size), Some(l_size)) => r_size != l_size,
+                    _ => true,
+                };
+            }
+            last_state.get(*rel) != Some(*hash)
+        })
+        .map(|(rel, _)| rel.clone())
+        .collect();
+
+    let mut files_to_delete = match remote_files {
+        Some(remote) if !current_hashes.is_empty() => remote
+            .keys()
+            .filter(|file| {
+                !current_hashes.contains_key(*file) && !ignore_matcher.is_ignored(file.as_str())
+            })
+            .cloned()
+            .collect(),
+        _ => Vec::new(),
+    };
+
+    files_to_upload.sort();
+    files_to_upload.dedup();
+    files_to_delete.sort();
+    files_to_delete.dedup();
+    (files_to_upload, files_to_delete)
 }
 
 fn log_wrapper_report(sink: &EventSink, report: &WrapperReport) {
@@ -1584,5 +1628,77 @@ mod tests {
         save_state(&path, &hashes).unwrap();
         let loaded = load_state(&path).unwrap();
         assert_eq!(hashes, loaded);
+    }
+
+    #[test]
+    fn preview_uses_remote_presence_and_size_when_sync_state_is_empty() {
+        let current_hashes = BTreeMap::from([
+            ("plugins/same.dll".to_string(), "hash1".to_string()),
+            ("plugins/resized.dll".to_string(), "hash2".to_string()),
+            ("plugins/new.dll".to_string(), "hash3".to_string()),
+        ]);
+        let local_sizes = BTreeMap::from([
+            ("plugins/same.dll".to_string(), 100),
+            ("plugins/resized.dll".to_string(), 250),
+            ("plugins/new.dll".to_string(), 300),
+        ]);
+        let last_state = BTreeMap::new();
+        let remote_files = BTreeMap::from([
+            ("plugins/same.dll".to_string(), Some(100)),
+            ("plugins/resized.dll".to_string(), Some(200)),
+            ("plugins/old.dll".to_string(), Some(50)),
+        ]);
+        let matcher = IgnoreMatcher::new(&[]);
+
+        let (uploads, deletions) = plan_sync_changes(
+            &current_hashes,
+            &local_sizes,
+            &last_state,
+            Some(&remote_files),
+            &matcher,
+            false,
+        );
+        assert_eq!(uploads, vec!["plugins/new.dll", "plugins/resized.dll"]);
+        assert_eq!(deletions, vec!["plugins/old.dll"]);
+    }
+
+    #[test]
+    fn preview_uploads_when_hash_changed_even_if_size_matches() {
+        let current_hashes = BTreeMap::from([("config/a.cfg".to_string(), "new_hash".to_string())]);
+        let local_sizes = BTreeMap::from([("config/a.cfg".to_string(), 100)]);
+        let last_state = BTreeMap::from([("config/a.cfg".to_string(), "old_hash".to_string())]);
+        let remote_files = BTreeMap::from([("config/a.cfg".to_string(), Some(100))]);
+        let matcher = IgnoreMatcher::new(&[]);
+
+        let (uploads, deletions) = plan_sync_changes(
+            &current_hashes,
+            &local_sizes,
+            &last_state,
+            Some(&remote_files),
+            &matcher,
+            false,
+        );
+        assert_eq!(uploads, vec!["config/a.cfg"]);
+        assert!(deletions.is_empty());
+    }
+
+    #[test]
+    fn force_all_uploads_even_when_remote_sizes_match() {
+        let current_hashes = BTreeMap::from([("plugins/a.dll".to_string(), "h1".to_string())]);
+        let local_sizes = BTreeMap::from([("plugins/a.dll".to_string(), 100)]);
+        let last_state = BTreeMap::from([("plugins/a.dll".to_string(), "h1".to_string())]);
+        let remote_files = BTreeMap::from([("plugins/a.dll".to_string(), Some(100))]);
+        let matcher = IgnoreMatcher::new(&[]);
+
+        let (uploads, deletions) = plan_sync_changes(
+            &current_hashes,
+            &local_sizes,
+            &last_state,
+            Some(&remote_files),
+            &matcher,
+            true,
+        );
+        assert_eq!(uploads, vec!["plugins/a.dll"]);
+        assert!(deletions.is_empty());
     }
 }

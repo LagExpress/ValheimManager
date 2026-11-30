@@ -4,6 +4,17 @@ Release notes describe changes introduced in each version. Use Added, Changed,
 Fixed, Removed, and Security sections where applicable. Keep entries focused on
 user-visible behavior; omit build reports, test counts, and development history.
 
+## [0.1.12] - 2026-11-29
+
+### Fixed
+
+- Fixed wrapper checks reporting servers as ready when `/doorstop_libs/libdoorstop_x64.so` or `/BepInEx/core/BepInEx.Preloader.dll` is missing.
+- Fixed Server Sync preview and incremental sync to compare remote file presence and byte sizes when local sync state has no prior record for a file.
+
+### Changed
+
+- Increased the Activity & Sync Logs viewport height for easier reading.
+
 ## [0.1.11] - 2026-11-01
 
 ### Changed
