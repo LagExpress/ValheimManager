@@ -650,10 +650,9 @@ impl ModpackApp {
                         | SyncMode::UploadOnly
                 ));
 
-        let mut source_bepinex = None;
-        if refresh_staging {
+        let source_bepinex = if refresh_staging {
             match self.sync_source_bepinex() {
-                Some(source) if source.is_dir() => source_bepinex = Some(source),
+                Some(source) if source.is_dir() => Some(source),
                 Some(source) => {
                     self.sync_error(format!(
                         "Source BepInEx folder not found: {}",
@@ -666,7 +665,9 @@ impl ModpackApp {
                     return;
                 }
             }
-        }
+        } else {
+            self.sync_source_bepinex().filter(|source| source.is_dir())
+        };
 
         let staging = sync::expand_tilde(&self.sync.config.staging_dir);
         if staging.as_os_str().is_empty() {
