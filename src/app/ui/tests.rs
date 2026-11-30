@@ -181,32 +181,29 @@ fn render_in(
     combined
 }
 
-#[test]
-fn responsive_matrix_preserves_state_and_cached_views() {
+fn assert_responsive_matrix_for_theme(theme: ThemePreset) {
     let mut app = fixture();
-    for theme in ThemePreset::ALL {
-        for language in [Language::English, Language::Spanish] {
-            for scale in [1.0, 1.5, 2.0] {
-                let ctx = egui::Context::default();
-                crate::appearance::install_fonts(&ctx);
-                for size in SIZES {
-                    for tab in TABS {
-                        app.theme = theme;
-                        app.language = language;
-                        app.active_tab = tab;
-                        let mut output = render_in(&mut app, &ctx, size, scale);
-                        assert!(!output.shapes.is_empty(), "{theme:?} {size:?}");
-                        assert!(
-                            output.shapes.len() < 2500,
-                            "Unbounded list rendering: {}",
-                            output.shapes.len()
-                        );
-                        assert_eq!(app.mods.len(), 1000);
-                        assert_eq!(app.sync.logs.len(), 2000);
-                        assert_eq!(app.sync.config.host, "valheim.example.net");
-                        assert!(!app.building && !app.sync.running);
-                        output.textures_delta.clear();
-                    }
+    for language in [Language::English, Language::Spanish] {
+        for scale in [1.0, 1.5, 2.0] {
+            let ctx = egui::Context::default();
+            crate::appearance::install_fonts(&ctx);
+            for size in SIZES {
+                for tab in TABS {
+                    app.theme = theme;
+                    app.language = language;
+                    app.active_tab = tab;
+                    let mut output = render_in(&mut app, &ctx, size, scale);
+                    assert!(!output.shapes.is_empty(), "{theme:?} {size:?}");
+                    assert!(
+                        output.shapes.len() < 2500,
+                        "Unbounded list rendering: {}",
+                        output.shapes.len()
+                    );
+                    assert_eq!(app.mods.len(), 1000);
+                    assert_eq!(app.sync.logs.len(), 2000);
+                    assert_eq!(app.sync.config.host, "valheim.example.net");
+                    assert!(!app.building && !app.sync.running);
+                    output.textures_delta.clear();
                 }
             }
         }
@@ -229,6 +226,26 @@ fn responsive_matrix_preserves_state_and_cached_views() {
         .indices
         .iter()
         .all(|i| app.mods[*i].display_name.contains("Epic Loot")));
+}
+
+#[test]
+fn responsive_matrix_light() {
+    assert_responsive_matrix_for_theme(ThemePreset::Light);
+}
+
+#[test]
+fn responsive_matrix_dark() {
+    assert_responsive_matrix_for_theme(ThemePreset::Dark);
+}
+
+#[test]
+fn responsive_matrix_glass_light() {
+    assert_responsive_matrix_for_theme(ThemePreset::GlassLight);
+}
+
+#[test]
+fn responsive_matrix_glass_dark() {
+    assert_responsive_matrix_for_theme(ThemePreset::GlassDark);
 }
 
 #[test]
@@ -600,36 +617,53 @@ fn document_frame_with_events(
     })
 }
 
-#[test]
-fn package_document_viewports_support_the_responsive_matrix_and_large_lists() {
+fn assert_package_document_viewports_for_theme(theme: ThemePreset) {
     let mut app = fixture();
-    for theme in ThemePreset::ALL {
-        for language in [Language::English, Language::Spanish] {
-            for scale in [1.0, 1.5, 2.0] {
-                let ctx = egui::Context::default();
-                crate::appearance::install_fonts(&ctx);
-                app.theme = theme;
-                app.language = language;
-                for size in SIZES {
-                    for changelog in [false, true] {
-                        app.readme_preview.show_changelog = changelog;
-                        for source in [false, true] {
-                            app.readme_preview.source_view = source;
-                            for _ in 0..3 {
-                                let mut output = document_frame(&mut app, &ctx, size, scale);
-                                assert!(
-                                    output.shapes.len() < 2500,
-                                    "Unbounded document rendering: {}",
-                                    output.shapes.len()
-                                );
-                                output.textures_delta.clear();
-                            }
+    for language in [Language::English, Language::Spanish] {
+        for scale in [1.0, 1.5, 2.0] {
+            let ctx = egui::Context::default();
+            crate::appearance::install_fonts(&ctx);
+            app.theme = theme;
+            app.language = language;
+            for size in SIZES {
+                for changelog in [false, true] {
+                    app.readme_preview.show_changelog = changelog;
+                    for source in [false, true] {
+                        app.readme_preview.source_view = source;
+                        for _ in 0..3 {
+                            let mut output = document_frame(&mut app, &ctx, size, scale);
+                            assert!(
+                                output.shapes.len() < 2500,
+                                "Unbounded document rendering: {}",
+                                output.shapes.len()
+                            );
+                            output.textures_delta.clear();
                         }
                     }
                 }
             }
         }
     }
+}
+
+#[test]
+fn package_document_viewports_light() {
+    assert_package_document_viewports_for_theme(ThemePreset::Light);
+}
+
+#[test]
+fn package_document_viewports_dark() {
+    assert_package_document_viewports_for_theme(ThemePreset::Dark);
+}
+
+#[test]
+fn package_document_viewports_glass_light() {
+    assert_package_document_viewports_for_theme(ThemePreset::GlassLight);
+}
+
+#[test]
+fn package_document_viewports_glass_dark() {
+    assert_package_document_viewports_for_theme(ThemePreset::GlassDark);
 }
 
 #[test]

@@ -56,6 +56,7 @@ in
     binutils
     patchelf
     glibc.bin
+    mold
     sccache
     shellcheck
     actionlint
@@ -81,6 +82,7 @@ in
   # Dynamic linker path for GUI crates (winit, eframe, glow)
   env.LD_LIBRARY_PATH = lib.makeLibraryPath libraries;
   env.RUSTC_WRAPPER = "${pkgs.sccache}/bin/sccache";
+  env.CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS = "-C link-arg=-fuse-ld=mold";
   env.APPIMAGE_XKB_ROOT = "${pkgs.xkeyboard_config}/share/X11/xkb";
   env.APPIMAGE_XLOCALE_ROOT = "${pkgs.xorg.libX11}/share/X11/locale";
   env.MINGW_PTHREAD_LIB = "${pkgs.pkgsCross.mingwW64.windows.pthreads}/lib/libpthread.a";
