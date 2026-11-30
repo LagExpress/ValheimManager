@@ -345,7 +345,7 @@ impl RemoteClient {
         dir: &str,
         base_rel: &str,
         patterns: &IgnoreMatcher,
-    ) -> Result<Vec<String>, String> {
+    ) -> Result<Vec<(String, Option<u64>)>, String> {
         if matches!(base_rel, "config" | "plugins") {
             match self.sftp.lstat(Path::new(REMOTE_ROOT)) {
                 Ok(stat) if stat.is_dir() => {}
@@ -413,7 +413,7 @@ impl RemoteClient {
                 let child = format!("{}/{}", dir.trim_end_matches('/'), name);
                 files.extend(self.list_files(&child, &rel, patterns)?);
             } else if stat.is_file() {
-                files.push(rel);
+                files.push((rel, stat.size));
             } else {
                 return Err(format!(
                     "Remote tree contains an unsupported file type: {}",
