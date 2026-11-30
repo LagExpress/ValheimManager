@@ -4,6 +4,12 @@ Release notes describe changes introduced in each version. Use Added, Changed,
 Fixed, Removed, and Security sections where applicable. Keep entries focused on
 user-visible behavior; omit build reports, test counts, and development history.
 
+## [0.1.14] - 2026-11-29
+
+### Fixed
+
+- Fixed `Check & Fix Wrapper` not receiving the configured local source profile path, which prevented it from uploading missing `/BepInEx/core` and `/doorstop_libs/libdoorstop_x64.so` files.
+
 ## [0.1.13] - 2026-11-29
 
 ### Fixed
